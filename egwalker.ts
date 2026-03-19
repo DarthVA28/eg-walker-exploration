@@ -1,3 +1,5 @@
+import PriorityQueue from "priorityqueuejs"
+
 type agentId = string
 type LocalVersion = number
 
@@ -160,16 +162,65 @@ type DiffResult = {
     bOnly: LocalVersion[],
 }
 
-function versionDiff<T>(oplog: OpLog<T>, a: LocalVersion[], b: LocalVersion[]) : DiffResult {
-    // naive implementation 
-    const aExpand = expandVersionToSet(oplog, a)
-    const bExpand = expandVersionToSet(oplog, b)
+// function versionDiff<T>(oplog: OpLog<T>, a: LocalVersion[], b: LocalVersion[]) : DiffResult {
+//     // naive implementation 
+//     const aExpand = expandVersionToSet(oplog, a)
+//     const bExpand = expandVersionToSet(oplog, b)
 
-    return {
-        aOnly: [... aExpand.difference(bExpand)], 
-        bOnly: [... bExpand.difference(aExpand)],
+//     return {
+//         aOnly: [... aExpand.difference(bExpand)], 
+//         bOnly: [... bExpand.difference(aExpand)],
+//     }
+// }
+
+// We can create a faster version of diff by using the concept of "critical versions"
+// Critical versions basically partition the graph into stuff which is shared, and stuff which is unique to branches 
+function versionDiff<T>(oplog: OpLog<T>, a: LocalVersion[], b: LocalVersion[]) : DiffResult {
+    const enum DiffFlag { A, B, Shared }
+    const flags = new Map<LocalVersion, DiffFlag>()
+
+    let numShared = 0 
+    const queue = new PriorityQueue<LocalVersion>()
+
+    function enq(v: LocalVersion, flag: DiffFlag) {
+        // Queue v with the specified flag 
+        const oFlag = flags.get(v)
+        if (oFlag == null) {
+            queue.enq(v)
+            flags.set(v,flag)
+            if (flag === DiffFlag.Shared) numShared++
+        } else if (flag !== oFlag && oFlag !== DiffFlag.Shared) {
+            flags.set(v, DiffFlag.Shared)
+            numShared++
+        }
     }
+
+    for (const v of a) enq(v, DiffFlag.A)
+    for (const v of b) enq(v, DiffFlag.B)
+
+    const aOnly: LocalVersion[] = []
+    const bOnly: LocalVersion[] = []    
+
+    // If queue.size == numShared
+    // All remaining versions in the queue are shared, so we can stop here
+    while (queue.size() > numShared) {
+        const lv = queue.deq()!
+        const flag = flags.get(lv)!
+        if (flag == DiffFlag.A) {
+            aOnly.push(lv)
+        } else if (flag == DiffFlag.B) {
+            bOnly.push(lv)
+        } else {
+            numShared--
+        }
+
+        const op = oplog.log[lv]!
+        for (const p of op.parents) enq(p, flag)
+    } 
+
+    return { aOnly, bOnly }
 }
+
 
 const NOT_YET_INSERTED = -1
 const INSERTED = 0
@@ -277,9 +328,6 @@ function integrate<T>(doc: Doc, oplog: OpLog<T>, item: DocItem, snapshot: T[], i
         const itemAgent = oplog.log[item.lv]?.id[0]!
         const otherAgent = oplog.log[other.lv]?.id[0]!
 
-        // basically our goal here is to make sure we don't have much interleaving 
-        // so oleft < left means that we were anchored to something "closer" to us, so we can place it before the other item
-        // this reduces interleaving while maintaining semantic order
         if (oleft < left || (oleft === left && oright === right && itemAgent < otherAgent)) {
             break
         }
@@ -425,11 +473,13 @@ For editor
 export class Document {
   oplog: OpLog<string>
   agent: string
+  snapshot: string[]
 //   branch: Branch<string>
 
   constructor(agent: string) {
     this.oplog = createOpLog()
     this.agent = agent
+    this.snapshot = []
     // this.branch = createBranch()
   }
 
@@ -441,26 +491,26 @@ export class Document {
   ins(pos: number, text: string) {
     const inserted = [...text]
     localInsert(this.oplog, this.agent, inserted, pos)
-    // this.branch.snapshot.splice(pos, 0, ...inserted)
+    this.snapshot.splice(pos, 0, ...inserted)
     // this.branch.frontier = this.oplog.frontier.slice()
   }
 
   del(pos: number, delLen: number) {
     localDelete(this.oplog, this.agent, pos, delLen)
-    // this.snapshot = checkout(this.oplog)
+    this.snapshot = replay(this.oplog)
     // this.branch.snapshot.splice(pos, delLen)
     // this.branch.frontier = this.oplog.frontier.slice()
   }
 
   getString() {
-    // return this.branch.snapshot.join('')
-    return replay(this.oplog).join('')
+    return this.snapshot.join('')
+    // return replay(this.oplog).join('')
   }
 
   mergeFrom(other: Document) {
     mergeInto(other.oplog, this.oplog)
     console.table(this.oplog.log)
-    // this.snapshot = checkout(this.oplog)
+    this.snapshot = replay(this.oplog)
     // checkoutFancy(this.oplog, this.branch)
   }
 

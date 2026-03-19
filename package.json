@@ -1,5 +1,10 @@
 {
   "dependencies": {
+    "@types/node": "^25.5.0",
+    "@types/priorityqueuejs": "^1.0.4",
+    "@types/seed-random": "^2.2.4",
+    "priorityqueuejs": "^2.0.0",
+    "seed-random": "^2.2.0",
     "types": "^0.1.1",
     "typescript": "^5.9.3"
   }
