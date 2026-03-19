@@ -81,6 +81,7 @@ function pushRemoteOp<T>(oplog: OpLog<T>, op: Op<T>, parentIds: Id[]) {
     const [agent, seq] = op.id
     const lastSeq = oplog.version[agent] ?? -1 
     if (seq <= lastSeq) {
+        console.log("Received duplicate operation from agent " + agent + " with seq " + seq)
         return
     } else if (seq > lastSeq + 1) {
         throw Error(`Missing operation from agent ${agent}. Expected seq ${lastSeq + 1}, got ${seq}`)
@@ -183,7 +184,7 @@ type DocItem = {
     effectState: boolean
 }
 
-type Doc = {
+export type Doc = {
     items: DocItem[],
     currentVersion: LocalVersion[], // prepareState (current) corresponds to this version
     delTargets: LocalVersion[], // local versions of delete operations 
@@ -417,6 +418,59 @@ function replay<T>(oplog: OpLog<T>) : T[] {
     return snapshot  
 }
 
+/*
+For editor
+*/
+
+export class Document {
+  oplog: OpLog<string>
+  agent: string
+//   branch: Branch<string>
+
+  constructor(agent: string) {
+    this.oplog = createOpLog()
+    this.agent = agent
+    // this.branch = createBranch()
+  }
+
+  check() {
+    const actualDoc = replay(this.oplog)
+    // if (actualDoc.join('') !== this.branch.snapshot.join('')) throw Error('Document out of sync')
+  }
+
+  ins(pos: number, text: string) {
+    const inserted = [...text]
+    localInsert(this.oplog, this.agent, inserted, pos)
+    // this.branch.snapshot.splice(pos, 0, ...inserted)
+    // this.branch.frontier = this.oplog.frontier.slice()
+  }
+
+  del(pos: number, delLen: number) {
+    localDelete(this.oplog, this.agent, pos, delLen)
+    // this.snapshot = checkout(this.oplog)
+    // this.branch.snapshot.splice(pos, delLen)
+    // this.branch.frontier = this.oplog.frontier.slice()
+  }
+
+  getString() {
+    // return this.branch.snapshot.join('')
+    return replay(this.oplog).join('')
+  }
+
+  mergeFrom(other: Document) {
+    mergeInto(other.oplog, this.oplog)
+    console.table(this.oplog.log)
+    // this.snapshot = checkout(this.oplog)
+    // checkoutFancy(this.oplog, this.branch)
+  }
+
+  reset() {
+    this.oplog = createOpLog()
+    // this.branch = createBranch()
+  }
+}
+
+
 
 /* 
 Part III: Testing  
@@ -424,25 +478,24 @@ Part III: Testing
 */
 
 
-const opLog1 = createOpLog<string>()
-const opLog2 = createOpLog<string>()
+// const opLog1 = createOpLog<string>()
+// const opLog2 = createOpLog<string>()
 
-localInsert(opLog1, 'A', ['h', 'e', 'l', 'l', 'o'], 0)
-localInsert(opLog2, 'B', ['b', 'a', 'r'], 0)
+// localInsert(opLog1, 'A', ['h', 'e', 'l', 'l', 'o'], 0)
+// localInsert(opLog2, 'B', ['b', 'a', 'r'], 0)
 
-mergeInto(opLog1, opLog2)
-mergeInto(opLog2, opLog1)
+// mergeInto(opLog1, opLog2)
+// mergeInto(opLog2, opLog1)
 
-console.log(opLog1)
+// console.log(opLog1)
 
-console.table(opLog1.log)
-// console.table(opLog2.log)
+// console.table(opLog1.log)
+// // console.table(opLog2.log)
 
-let res = replay(opLog1)
-console.log(res)
+// let res = replay(opLog1)
+// console.log(res)
 
-let res2 = replay(opLog2)
-console.log(res2)
+// let res2 = replay(opLog2)
+// console.log(res2)
 
-console.log(res.join('') === res2.join(''))
-
+// console.log(res.join('') === res2.join(''))
